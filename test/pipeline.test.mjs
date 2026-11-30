@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {simplify,checkOutput,examples,readability,sentences} from '../public/pipeline.js';
+import {callLLM} from '../server.mjs';
+test('English glossary preserves amount, name, deadline and prohibition',()=>{const r=simplify({text:examples.en.bill});assert.match(r.text,/pay PKR 2,450 before 25 November 2026/);assert.match(r.text,/Amina Khan/);assert.match(r.text,/Do not pay a late fee before this date/);});
+test('Urdu glossary and numerals remain intact',()=>{const r=simplify({text:examples.ur.bill,lang:'ur'});assert.match(r.text,/25 نومبر 2026 سے پہلے ادا کریں/);assert.match(r.text,/ادا نہ کریں/);});
+for(const candidate of ['Pay PKR 400 by Friday.','Do pay PKR 300 by Friday.','Do not pay PKR 300 by Monday.','Do not pay PKR 300 by Friday. Extra advice.'])test(`reject changed meaning: ${candidate}`,()=>{const s='Do not pay PKR 300 by Friday.';const r=checkOutput(s,candidate,'en');assert.equal(r.text,s);assert.ok(r.flag);});
+test('names and instructions cannot silently change',()=>{for(const c of ['Bring a copy to Bilal.','Send the form to Ali.'])assert.ok(checkOutput('Bring the form to Ali.',c,'en').flag);});
+test('medicine is verbatim even when AI candidates exist',()=>{const text='Take 2.5 mg at 08:00. Do not repeat.';assert.equal(simplify({text,category:'medicine'},['changed']).text,text);});
+test('invalid input and alignment fail closed',()=>{assert.throws(()=>simplify({text:''}));assert.throws(()=>simplify({text:'x'.repeat(4001)}));assert.throws(()=>simplify({text:'Hello.'},[]));});
+test('Urdu has no invented grade and short English has no grade',()=>{assert.equal(readability(examples.ur.notice,'ur').grade,null);assert.equal(readability('A short text.','en').grade,null);});
+test('LLM adapter parses a completed structured response (mock, no paid call)',async()=>{const fake=async(url,opts)=>{const request=JSON.parse(opts.body);assert.equal(request.store,false);assert.equal(request.text.format.strict,true);return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:'{"sentences":["Keep it."]}'}]}]})};};assert.deepEqual(await callLLM({text:'Keep it.',lang:'en'},fake),['Keep it.']);});
+test('LLM refusal and incomplete output fail',async()=>{await assert.rejects(()=>callLLM({text:'Hello.'},async()=>({ok:true,json:async()=>({status:'incomplete'})})));});
+test('all sample sentences retained',()=>{for(const lang of ['en','ur'])for(const text of Object.values(examples[lang]))assert.equal(simplify({text,lang}).items.length,sentences(text).length);});
+test('decimal numbers and punctuation are preserved',()=>{assert.equal(simplify({text:'Pay 24.50 today.'}).text,'Pay 24.50 today.');});
