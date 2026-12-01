@@ -7,7 +7,7 @@ Asaan Text is a bilingual text simplifier for **HCI Development Project 13**. It
 - English and Urdu interfaces, with right-to-left layout for Urdu.
 - A glossary and sentence rules for common wording in notices and bills.
 - Checks for changes to important details such as amounts and dates, with the original shown when a rewrite needs review.
-- Adjustable text size and playback speed. Speech playback uses a matching local voice when one is available.
+- Adjustable text size and playback speed. Speech uses a matching browser voice on the device or the optional offline Urdu voice.
 - Fictional examples, reading indicators, and feedback export as a local JSON file.
 
 ## Run locally
@@ -19,6 +19,8 @@ npm start
 ~~~
 
 Open [localhost:3000](http://127.0.0.1:3000/). Select a language and document type, then paste text or choose **Try an example**. Select **Make it easier** to compare the two versions. **Demo · Rules** identifies rule-based output. Select **Something unclear?** to download feedback. Press Ctrl+C in the terminal to stop the server.
+
+To enable Urdu audio on a device without a matching voice, install [eSpeak NG](https://github.com/espeak-ng/espeak-ng/releases) and set `ESPEAK_NG_PATH` in the local `.env` file to the full executable path. Restart the server. The fallback reads the original or simplified text on the local server without an API key or internet connection.
 
 ## How simplification works
 

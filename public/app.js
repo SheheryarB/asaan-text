@@ -1,7 +1,11 @@
 import {examples,readability} from './pipeline.js';
 import {fixtures} from './fixtures.js';
+import {prepareUrduSpeech,speechLanguage} from './urdu-speech.js';
 const $=id=>document.getElementById(id);let lang='en',category='bill',result=null,revision=0;
 let aiProviderName = '';
+let urduAudioEnabled = false;
+let audioRequest, audioPlayer, audioUrl;
+let playbackId = 0;
 const english=Object.fromEntries([...document.querySelectorAll('[id]')].filter(e=>!e.children.length).map(e=>[e.id,e.textContent]));
 english.heading='A little simpler.\nA lot clearer.';
 english.intro='Make sense of a notice or bill.\nRead it in easier words, at your own pace.';
@@ -11,7 +15,7 @@ Object.assign(ur, {skipLabel:'اپنی تحریر پر جائیں',brandNote:'ر
 const t=(en,urText)=>lang==='en'?en:urText;
 function reset({ keepConsent = false } = {}){revision++;
  if (!keepConsent) $('consent').checked = false;
- $('original').removeAttribute('aria-invalid');$('inputError').hidden=true;$('inputError').textContent='';window.speechSynthesis?.cancel();result=null;renderDrafts();$('output').classList.add('empty');$('output').textContent=t('Your easier text will appear here.','آسان تحریر یہاں آئے گی۔');$('status').textContent='';$('listenResult').disabled=true;$('modeBadge').hidden=true;$('metrics').textContent=t('Simplify a text to see indicators.','اشارے دیکھنے کے لیے تحریر آسان بنائیں۔');$('count').textContent=`${$('original').value.length} / 4000`;}
+ $('original').removeAttribute('aria-invalid');$('inputError').hidden=true;$('inputError').textContent='';stopAudio();result=null;renderDrafts();$('output').classList.add('empty');$('output').textContent=t('Your easier text will appear here.','آسان تحریر یہاں آئے گی۔');$('status').textContent='';$('listenResult').disabled=true;$('modeBadge').hidden=true;$('metrics').textContent=t('Simplify a text to see indicators.','اشارے دیکھنے کے لیے تحریر آسان بنائیں۔');$('count').textContent=`${$('original').value.length} / 4000`;}
 function example(){const cat=category;const chosen=fixtures.find(x=>x.id===$('exampleChoice').value&&x.lang===lang&&x.category===cat);$('original').value=chosen?.text||examples[lang][cat]||'';reset();}
 function choices(){const select=$('exampleChoice');select.replaceChildren();const base=document.createElement('option');base.value='';base.textContent=t('Starter example','ابتدائی مثال');select.append(base);for(const fixture of fixtures.filter(x=>x.lang===lang&&x.category===category)){const o=document.createElement('option');o.value=fixture.id;o.textContent=fixture.title;select.append(o);}select.disabled=category==='medicine';$('exampleChoiceLabel').textContent=t('Fictional example','فرضی مثال');$('draftsLabel').textContent=t('Evaluator: show unverified AI drafts','جانچنے والے: غیر تصدیق شدہ AI مسودے دیکھیں');}
 function setChoice(selector, value) {
@@ -104,7 +108,7 @@ $('simplify').onclick=async()=>{
  }
  $('consent').checked = false;
  const snapshot=revision;
- $('simplify').disabled=true;$('output').setAttribute('aria-busy','true');window.speechSynthesis?.cancel();$('status').textContent=t('Working…','کام جاری ہے…');
+ $('simplify').disabled=true;$('output').setAttribute('aria-busy','true');stopAudio();$('status').textContent=t('Working…','کام جاری ہے…');
  try{
  const response=await fetch('/api/simplify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:source,lang,category,mode:useAI?'llm':'rules',consent})});
  if(snapshot!==revision)return;
@@ -124,8 +128,87 @@ $('simplify').onclick=async()=>{
    $('modeBadge').hidden=true;
    $('metrics').textContent=t('Simplify a text to see indicators.','تحریر آسان کرنے کے بعد اعداد دیکھیں۔');$('output').classList.add('empty');$('output').textContent=t('No result. Your original text is unchanged.','نتیجہ نہیں آیا۔ اصل تحریر تبدیل نہیں ہوئی۔');$('listenResult').disabled=true;$('status').textContent=t('Try again. If you are using AI, check consent or return to practice mode.','دوبارہ کوشش کریں۔ اگر AI استعمال کر رہے ہیں تو اجازت دیکھیں یا مشق کا نمونہ استعمال کریں۔');}}finally{$('simplify').disabled=false;$('output').setAttribute('aria-busy','false');}
 };
-function speak(text){const synth=window.speechSynthesis;if(!synth){$('status').textContent=t('Audio is not supported in this browser.','اس براؤزر میں آواز دستیاب نہیں۔');return;}const voice=synth.getVoices().find(v=>v.lang.toLowerCase().startsWith(lang)&&v.localService);if(!voice){$('status').textContent=t('No installed English voice found. Install a device voice and reopen the browser.','اردو کی مقامی آواز نہیں ملی۔ آلے میں اردو آواز نصب کریں اور براؤزر دوبارہ کھولیں۔');return;}synth.cancel();const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;u.rate=Number($('speed').value);u.onerror=()=>{$('status').textContent=t('Audio could not play.','آواز نہیں چل سکی۔');};synth.speak(u);}
-function refreshVoices(){const voices=window.speechSynthesis?.getVoices()||[];const available=voices.some(v=>v.localService&&v.lang.toLowerCase().startsWith(lang));$('audioNote').textContent=available?t('An installed local voice is available.','آلے میں مقامی آواز دستیاب ہے۔'):t('No local English voice available yet. Listening may be unavailable.','اردو کی مقامی آواز ابھی دستیاب نہیں۔ سننے کی سہولت شاید نہ چلے۔');}
+function stopAudio() {
+ playbackId++;
+ window.speechSynthesis?.cancel();
+ audioRequest?.abort();
+ audioRequest = undefined;
+ audioPlayer?.pause();
+ audioPlayer = undefined;
+ if (audioUrl) URL.revokeObjectURL(audioUrl);
+ audioUrl = undefined;
+ refreshVoices();
+}
+
+function localVoice(language) {
+ return window.speechSynthesis?.getVoices().find(voice =>
+  voice.localService && voice.lang.toLowerCase().split(/[-_]/)[0] === language);
+}
+
+async function speak(text) {
+ if (!text.trim()) {
+  $('status').textContent = t('Add text to listen.', 'سننے کے لیے تحریر شامل کریں۔');
+  return;
+ }
+ stopAudio();
+ const id = playbackId;
+ const rate = Number($('speed').value);
+ const language = speechLanguage(text, lang);
+ const useOfflineUrdu = language === 'ur' && urduAudioEnabled;
+ const voice = useOfflineUrdu ? undefined : localVoice(language);
+ const showError = () => {
+  if (id === playbackId) $('status').textContent = t('Audio could not play. Try again.', 'آواز نہیں چل سکی۔ دوبارہ کوشش کریں۔');
+ };
+ $('status').textContent = '';
+ if (voice) {
+  const utterance = new SpeechSynthesisUtterance(language === 'ur' ? prepareUrduSpeech(text) : text);
+  utterance.voice = voice;
+  utterance.lang = voice.lang;
+  utterance.rate = rate;
+  utterance.onerror = showError;
+  window.speechSynthesis.speak(utterance);
+  return;
+ }
+ if (!useOfflineUrdu) {
+  $('status').textContent = language === 'ur'
+   ? t('Urdu audio is unavailable on this device.', 'اس آلے پر اردو آواز دستیاب نہیں۔')
+   : t('English audio is unavailable on this device.', 'اس آلے پر انگریزی آواز دستیاب نہیں۔');
+  return;
+ }
+ audioRequest = new AbortController();
+ try {
+  const response = await fetch('/api/audio/urdu', {
+   method:'POST', headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({text, rate}), signal:audioRequest.signal
+  });
+  if (!response.ok) throw new Error('Audio request failed.');
+  const wave = await response.blob();
+  if (id !== playbackId) return;
+  audioUrl = URL.createObjectURL(wave);
+  audioPlayer = new Audio(audioUrl);
+  audioPlayer.onplaying = () => {
+   if (id === playbackId) $('audioNote').textContent = t('Playing Urdu audio.', 'اردو آواز چل رہی ہے۔');
+  };
+  audioPlayer.onended = () => { if (id === playbackId) stopAudio(); };
+  await audioPlayer.play();
+ } catch {
+  showError();
+  if (id === playbackId) stopAudio();
+ }
+}
+
+function refreshVoices() {
+ const language = speechLanguage($('original').value, lang);
+ if (language === 'ur') {
+  $('audioNote').textContent = urduAudioEnabled || localVoice('ur')
+   ? t('Urdu audio is available for this text.', 'اس تحریر کے لیے اردو آواز دستیاب ہے۔')
+   : t('Urdu audio is unavailable on this device.', 'اس آلے پر اردو آواز دستیاب نہیں۔');
+ } else {
+  $('audioNote').textContent = localVoice('en')
+   ? t('English audio is available on this device.', 'اس آلے پر انگریزی آواز دستیاب ہے۔')
+   : t('English audio is unavailable on this device.', 'اس آلے پر انگریزی آواز دستیاب نہیں۔');
+ }
+}
 function renderDrafts(){const area=$('drafts');area.replaceChildren();area.hidden=!$('showDrafts').checked;if(area.hidden)return;const drafts=result?.items.filter(x=>x.draft)||[];if(!drafts.length){area.textContent=t('No unverified drafts to review.','جانچ کے لیے کوئی غیر تصدیق شدہ مسودہ نہیں۔');return;}for(const item of drafts){const box=document.createElement('article');const label=document.createElement('strong');label.textContent=t('UNVERIFIED AI DRAFT — do not use as instructions','غیر تصدیق شدہ AI مسودہ — ہدایات کے طور پر استعمال نہ کریں');const original=document.createElement('p');original.textContent=t('Original: ','اصل: ')+item.source;const draft=document.createElement('p');draft.textContent=t('Draft: ','مسودہ: ')+item.draft;box.append(label,original,draft);area.append(box);}}
 $('showDrafts').onchange=renderDrafts;
 for (const button of document.querySelectorAll('[data-reading-size]')) {
@@ -134,12 +217,14 @@ for (const button of document.querySelectorAll('[data-reading-size]')) {
   setChoice('[data-reading-size]', button.dataset.readingSize);
  };
 }
-$('speed').onchange=()=>window.speechSynthesis?.cancel();
+$('speed').onchange=stopAudio;
 window.speechSynthesis?.addEventListener('voiceschanged',refreshVoices);
-$('listenOriginal').onclick=()=>speak($('original').value);$('listenResult').onclick=()=>result&&speak(result.text);$('stop').onclick=()=>window.speechSynthesis?.cancel();
+$('listenOriginal').onclick=()=>speak($('original').value);$('listenResult').onclick=()=>result&&speak(result.text);$('stop').onclick=stopAudio;
 $('feedbackToggle').onclick=()=>{$('feedback').hidden=!$('feedback').hidden;$('feedbackToggle').setAttribute('aria-expanded',String(!$('feedback').hidden));if(!$('feedback').hidden)$('feedbackText').focus();};
 $('saveFeedback').onclick=()=>{if(!$('feedbackText').value.trim()){$('feedbackText').focus();return;}const report={project:'HCI Project 13',language:lang,mode:result?.mode||'none',comment:$('feedbackText').value,createdAt:new Date().toISOString()};const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='asaan-feedback.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('feedbackNote').textContent=t('Report downloaded. Share it with your project evaluator if you choose.','رپورٹ ڈاؤن لوڈ ہو گئی۔ چاہیں تو منصوبے کے جانچنے والے کو دیں۔');};
 fetch('/api/config').then(response=>response.json()).then(config=>{
+ urduAudioEnabled = config.urduAudioEnabled === true;
+ refreshVoices();
  if (!config.llmEnabled) return;
  aiProviderName = config.aiProvider === 'groq' ? 'Groq' : 'OpenAI';
  localizeAIControls();
