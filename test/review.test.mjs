@@ -19,3 +19,34 @@ test('adapter passes authoritative originals and separate glossary drafts',async
 for(const output of ['{}','{"sentences":null}','{"sentences":[false]}','{"sentences":["Hi."],"extra":true}'])test(`adapter rejects invalid schema: ${output}`,async()=>{
  await assert.rejects(()=>callLLM({text:'Hello.'},async()=>({ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:output}]}]})})),/invalid result/);
 });
+
+const groq = {provider: 'groq', key: 'test-key', model: 'openai/gpt-oss-20b'};
+
+test('Groq uses chat completions with a strict schema and keeps a broader Urdu draft separate', async () => {
+ const input = {text: 'آپ کو یہ فارم جمع کرانا ضروری ہے۔', lang: 'ur'};
+ const proposal = 'یہ فارم جمع کریں۔';
+ const candidates = await callLLM(input, async (url, options) => {
+  assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(options.headers.Authorization, 'Bearer test-key');
+  const request = JSON.parse(options.body);
+  assert.equal(request.model, groq.model);
+  assert.equal(request.response_format.json_schema.strict, true);
+  const source = JSON.parse(request.messages[1].content);
+  assert.deepEqual(source.originals, [input.text]);
+  return {ok: true, json: async () => ({choices: [{
+   finish_reason: 'stop',
+   message: {content: JSON.stringify({sentences: [proposal]})}
+  }]})};
+ }, groq);
+ const result = simplify(input, candidates);
+ assert.equal(result.text, input.text);
+ assert.equal(result.items[0].draft, proposal);
+});
+
+test('Groq refuses truncated output even when its JSON is valid', async () => {
+ const fakeFetch = async () => ({ok: true, json: async () => ({choices: [{
+  finish_reason: 'length',
+  message: {content: '{"sentences":["Keep it."]}'}
+ }]})});
+ await assert.rejects(() => callLLM({text: 'Keep it.', lang: 'en'}, fakeFetch, groq), /incomplete/);
+});

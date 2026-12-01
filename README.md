@@ -1,68 +1,54 @@
-# Asaan Text — HCI Project 13
+# Asaan Text
 
-A separate development project for a smart text simplifier. No files or data from the explainable AI research project are used.
+Asaan Text is a bilingual text simplifier for **HCI Development Project 13**. It helps readers understand English and Urdu government notices and utility bills by showing the original and simpler wording side by side.
 
-## 1. Run your first application
+## Features
 
-Node.js 22 or later is required (Node 24 is available on this machine). Open a terminal in this folder:
+- English and Urdu interfaces, with right-to-left layout for Urdu.
+- A glossary and sentence rules for common wording in notices and bills.
+- Checks for changes to important details such as amounts and dates, with the original shown when a rewrite needs review.
+- Adjustable text size and playback speed. Speech playback uses a matching local voice when one is available.
+- Fictional examples, reading indicators, and feedback export as a local JSON file.
 
-```powershell
+## Run locally
+
+Requires **Node.js 22 or later**. From the repository folder, run:
+
+~~~powershell
 npm start
-```
+~~~
 
-Open http://127.0.0.1:3000 in your browser. Keep the terminal running. Press Ctrl+C to stop it. No installation or API account is needed.
+Open [localhost:3000](http://127.0.0.1:3000/). Select a language and document type, then paste text or choose **Try an example**. Select **Make it easier** to compare the two versions. **Demo · Rules** identifies rule-based output. Select **Something unclear?** to download feedback. Press Ctrl+C in the terminal to stop the server.
 
-1. Choose English or Urdu.
-2. Choose a government notice or utility bill.
-3. Select **Try an example**, or choose from the fictional example selector. There are 24 additional documents (12 English, 12 Urdu).
-4. Select **Make it easier**. DEMO · RULES means no LLM was used.
-5. Compare the two texts. Try Listen; a matching installed local voice is required. Urdu voices may not be available on your device. The app never substitutes an English voice for Urdu.
-6. Try **Report a problem**. This downloads a JSON report locally; it does not submit to a server. Original document text is excluded.
+## How simplification works
 
-## 2. Understand the simple stack
+The pipeline validates the input, splits it into sentences, and applies glossary rules. When optional AI mode is enabled, the server sends the original sentences and glossary drafts to the model. The output checker accepts unchanged sentences and exact glossary transformations. Other changes are flagged for review and the corresponding original sentence is displayed. Drafts that change numbers are discarded. These checks cover specific changes and cannot establish that two sentences mean the same thing.
 
-- `public/index.html`: the page and its accessible labels.
-- `public/style.css`: spacing, colors, mobile layout and Urdu RTL.
-- `public/app.js`: button actions, bilingual labels, audio and feedback.
-- `public/pipeline.js`: glossary, sentence splitting, checks and reading indicators.
-- `server.mjs`: serves only approved public files and optionally calls the LLM. The browser never receives a key.
-- `test/pipeline.test.mjs`: automated examples of correct and unsafe behavior.
+The English design target is approximately US Grade 5. English text of at least 100 words receives an approximate Flesch–Kincaid grade estimate. Shorter English texts and Urdu texts display descriptive indicators such as word count and average sentence length. The Urdu design target is everyday vocabulary and short, direct sentences. Medicine mode displays the original instructions unchanged.
 
-HTML is the page structure, CSS is its appearance, JavaScript adds behavior, and Node runs JavaScript on your computer. There is no database or framework to learn yet.
+## Project structure
 
-## 3. Reading target and pipeline
+| Path | Purpose |
+|---|---|
+| `public/index.html`, `public/style.css` | Page structure and responsive design |
+| `public/app.js` | Interface, language controls, audio, and feedback |
+| `public/pipeline.js`, `public/fixtures.js` | Simplification, output checks, reading indicators, and fictional examples |
+| `server.mjs` | Local HTTP server and optional Groq and OpenAI adapters |
+| `test/`, `scripts/` | Automated tests and evaluation scripts |
 
-Audience: adults who find formal English or Urdu notices difficult. English design target: approximately US Grade 5, familiar words and roughly 8–15 words per sentence. This is a design target, not a guarantee or a measure of intelligence. Urdu target: everyday vocabulary, one action per sentence and short sentences; validate with Urdu-speaking readers. Do not equate Urdu sentence length with an English grade.
+## Test
 
-Pipeline: validate input → split sentences → apply small developer-authored glossary → optionally send original sentences plus separate glossary drafts to the LLM → check each candidate → show accepted text or original with review flag → compute indicators. Original text remains visible. Independent language review is still pending.
-
-**Conservative MVP:** only unchanged sentences or exact glossary transformations pass automatically. Number sequences must also match, including Arabic decimal and thousands separators. Any other AI rewrite is rejected and the original is shown with a flag, even if the rewrite might be correct. An optional evaluator control reveals unverified drafts separately; they never enter result audio. Proposals with changed numbers are rejected without showing a draft. Context-dependent glossary entries can still be wrong: human review remains necessary. Rules are case-sensitive. The splitter now handles common titles, initials, decimals, dates, numbered steps, quotes and Urdu punctuation; it conservatively keeps ambiguous abbreviations together. Arbitrary abbreviations and punctuation without whitespace remain limitations. No automatic translation or named-entity recognition is claimed.
-
-English Flesch–Kincaid grade is estimated only for 100+ words using approximate syllable counts; treat it as a rough indicator, not validation. Short notices show word count and average sentence length. Urdu shows these descriptive counts only. Comprehension testing is the main evaluation.
-
-Medicine category returns the entire source unchanged, including doses, units, timing and warnings. Forms, news and medical simplification are future scope; never add medical advice.
-
-## 4. Test
-
-```powershell
+~~~powershell
 npm test
 npm run evaluate
-```
+~~~
 
-Tests use a mocked LLM and incur no service cost. Evaluation produces `reports/offline-evaluation.json` with expected and actual text for 24 fictional documents. With the server running and AI disabled, `node scripts/check-http.mjs` checks the real local endpoints. See `VERIFICATION.md` for observed browser checks and remaining limits. Have a fluent Urdu reader review wording and voice quality before participant sessions.
+The automated tests mock model responses. The offline evaluation compares 24 fictional documents with their expected outputs and writes `reports/offline-evaluation.json`. With the server running on its default port and AI disabled, run `node scripts/check-http.mjs` to test the local HTTP endpoints.
 
-## 5. Optional real LLM — disabled by default
+## Optional AI mode
 
-The adapter implements OpenAI's Responses API with strict JSON output, a 30-second timeout, one in-flight request, 4,000 input characters and 2,000 maximum output tokens. A server flag, API key, model setting, and per-request checkbox consent are all required. Successful actual API results are labeled AI + CHECKS; mocked tests and glossary results are never labeled AI-generated.
+AI mode is disabled by default. Copy `.env.example` to the Git-ignored `.env` file. For Groq, enter your key in `GROQ_API_KEY`, keep `AI_PROVIDER=groq` and `GROQ_MODEL=openai/gpt-oss-20b`, set `ENABLE_LLM=true`, and restart the server. For OpenAI, use `AI_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_MODEL` instead.
 
-**Costs:** demo, tests and local server have no API or hosting charge. Real API calls are metered separately from this app; cost depends on the chosen model's input/output token rates. Before enabling, check the current provider pricing, choose a model and a small budget, and configure provider usage controls. Do not assume a ChatGPT subscription pays API charges. No live paid call has been made or validated here. No model or price is hard-coded. Approximate request cost = input tokens / 1,000,000 × input rate + output tokens / 1,000,000 × output rate; token counts differ by language and model. Token caps are not a complete spending cap.
+The key stays on the server. Select **Use AI** beside the text input and give consent before sending each request to the configured provider. The adapters request structured JSON and label checked responses **AI + CHECKS**.
 
-Once you have reviewed costs, set `OPENAI_API_KEY`, `OPENAI_MODEL`, and `ENABLE_LLM=true` in the server process environment, then restart. Never paste a key into chat, frontend files, Git, or screenshots. The app does not load `.env` automatically. Use your environment's secure secret setup; `.env*` is ignored as a precaution. Do not expose this local server on the internet: public deployment would require authentication, rate limits and stronger operational controls.
-
-Only AI mode sends document text to OpenAI, after the checkbox consent. `store:false` is requested, but this is not a promise of zero provider retention. Use fictional or de-identified documents. Local audio requires a voice marked local by the browser. Feedback is downloaded, not stored by the server.
-
-Official API reference used: https://developers.openai.com/api/reference/resources/responses/methods/create
-
-## 6. Next development steps
-
-Read `AI-PILOT.md` for the selected candidate model, dated cost estimate and proposed four-document live test. AI remains disabled, and live quality is unverified. Next run the comprehension pilot in `EVALUATION.md` and review the glossary with English and Urdu speakers. Broader drafts require review; there is no button that promotes them to trusted results. Hosting remains deferred.
+Rules mode runs locally without API charges. Review your provider's pricing and usage limits before enabling AI mode. One live Groq test with a fictional English bill passed. Broader live performance remains unverified.
